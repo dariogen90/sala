@@ -59,7 +59,18 @@ button:disabled{opacity:.45;cursor:default}
 header{padding-top:10px}
 .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 h1{font:700 26px/1.05 var(--fd);margin:0;letter-spacing:.01em;min-width:0;overflow-wrap:anywhere}
-.top button{flex:none}
+.top button{flex:none;padding:8px 10px}
+.top .acts2{display:flex;gap:6px;flex:none}
+#printArea{display:none}
+@media print{
+  @page{size:A4 landscape;margin:6mm}
+  html,body{background:#fff!important;margin:0!important;padding:0!important}
+  body>*:not(#printArea){display:none!important}
+  #printArea{display:block}
+  #printArea svg{display:block;width:100%;height:min(192mm,97vh);break-after:page;break-inside:avoid}
+  #printArea svg:last-child{break-after:auto}
+  @supports (-webkit-touch-callout:none){#printArea svg{height:178mm}}
+}
 .datebar{display:flex;gap:6px;margin-top:10px;align-items:stretch}
 .datebar button{width:46px;font-size:22px;line-height:1;padding:0}
 .datebar label{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--paper);border:1px solid var(--line);border-radius:8px;min-height:44px}
@@ -81,7 +92,7 @@ h1{font:700 26px/1.05 var(--fd);margin:0;letter-spacing:.01em;min-width:0;overfl
 #btnInstall{width:100%;margin-top:6px}
 </style>
 <header class="wrap">
-  <div class="top"><h1 id="brand">Prenotazioni sala</h1><button class="primary" id="btnPdf">Scarica PDF</button></div>
+  <div class="top"><h1 id="brand">Prenotazioni sala</h1><div class="acts2"><button id="btnPrint">Stampa</button><button class="primary" id="btnPdf">Scarica PDF</button></div></div>
   <div class="datebar">
     <button id="prev" aria-label="Giorno precedente">‹</button>
     <label><span id="dayName"></span><input type="date" id="date" aria-label="Data"></label>
@@ -178,6 +189,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 </style>
 <div id="bar" hidden></div>
 <div id="toast" role="status" hidden></div>
+<div id="printArea" aria-hidden="true"></div>
 
 <dialog id="dlgForm"><div class="dlg">
   <h2 id="formTitle">Prenotazione</h2>
@@ -242,6 +254,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     <li>Modifica sala: trascina, aggiungi, togli o ingrandisci i tavoli.</li>
     <li>+ Sala: crea un'altra sala, per esempio quella esterna. Qui sopra la rinomini o la elimini.</li>
     <li>Scarica PDF: la piantina del giorno con tutte le prenotazioni.</li>
+    <li id="helpPrint">Stampa: manda la stessa piantina direttamente alla stampante.</li>
     <li id="helpInstall" hidden>Per installarla: su Android apri il menu di Chrome e scegli Installa app o Aggiungi a schermata Home; su iPhone e iPad apri Safari, tocca Condividi e poi Aggiungi alla schermata Home.</li>
   </ul>
   <div class="acts"><button type="button" data-close>Chiudi</button></div>
@@ -1181,8 +1194,8 @@ $("next").onclick=()=>shift(1);
 
 /* ---------- PDF ---------- */
 const clean=s=>String(s==null?"":s).replace(/[‘’ʼ]/g,"'").replace(/[“”]/g,'"').replace(/[^\x20-\x7E -ÿ]/g,"").trim();
-function buildPdf(){
-  const doc=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
+function buildPdf(target){
+  const doc=target||new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
   const rooms=shownRooms().filter(r=>tablesIn(r.id).length),many=rooms.length>1;
   const X=7,Y=many?24:21,W=283,H=203-Y;
   function line(text,x,y,maxW,size,bold,color){
@@ -1254,6 +1267,43 @@ $("btnPdf").onclick=async()=>{
     if(!e||e.code!=="declined")toast("PDF non scaricato. Riprova tra qualche secondo.");
   }finally{btn.disabled=false}
 };
+
+/* ---------- stampa ---------- */
+/* stessa impaginazione del PDF, ridisegnata in SVG: si stampa anche dove il browser non apre i PDF */
+function sheetSvg(){
+  const meter=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
+  const pages=[[]],st={stroke:[0,0,0],width:.2,size:10,bold:false,color:[0,0,0]};
+  const rgb=c=>"rgb("+c.join(",")+")",add=x=>pages[pages.length-1].push(x);
+  const pen=()=>' stroke="'+rgb(st.stroke)+'" stroke-width="'+st.width+'"';
+  return {
+    addPage(){pages.push([])},
+    setFont(f,w){meter.setFont(f,w);st.bold=w==="bold"},
+    setFontSize(n){meter.setFontSize(n);st.size=n},
+    getTextWidth:t=>meter.getTextWidth(t),
+    setTextColor(...c){st.color=c},
+    setDrawColor(...c){st.stroke=c},
+    setLineWidth(w){st.width=w},
+    rect(x,y,w,h){add('<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="none"'+pen()+'/>')},
+    line(x1,y1,x2,y2){add('<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"'+pen()+'/>')},
+    text(t,x,y){
+      if(!t)return;
+      add('<text x="'+x+'" y="'+y+'" xml:space="preserve" style="white-space:pre" font-family="Helvetica,Arial,sans-serif" font-size="'+(st.size*25.4/72)+'" font-weight="'+(st.bold?700:400)+'" fill="'+rgb(st.color)+'" textLength="'+meter.getTextWidth(t)+'" lengthAdjust="spacingAndGlyphs">'+esc(t)+'</text>');
+    },
+    html:()=>pages.map(p=>'<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 4 287 201">'+p.join("")+'</svg>').join("")
+  };
+}
+function fillPrint(){
+  if(!(S.dayReady&&S.roomReady)||!window.jspdf){$("printArea").innerHTML="";return}
+  const sheet=sheetSvg();buildPdf(sheet);$("printArea").innerHTML=sheet.html();
+}
+window.addEventListener("beforeprint",fillPrint);
+$("btnPrint").onclick=()=>{
+  if(!ready())return;
+  if(!window.jspdf)return toast("La libreria PDF non si è caricata. Controlla la connessione e ricarica.");
+  try{fillPrint();window.print()}catch(e){toast("Stampa non riuscita. Usa Scarica PDF.")}
+};
+/* dentro Claude la pagina non può aprire la stampante: resta solo Scarica PDF */
+if(window.claude&&window.claude.use){$("btnPrint").hidden=true;$("helpPrint").hidden=true}
 
 /* app installata: resta aperta per giorni, al rientro torna su oggi */
 let today=iso(new Date()),hiddenAt=0;
