@@ -69,6 +69,11 @@ h1{font:700 26px/1.05 var(--fd);margin:0;letter-spacing:.01em;min-width:0;overfl
 .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:8px}
 .tabs button{padding:5px 2px;font:600 16px/1.1 var(--fd)}
 .tabs small{display:block;font:500 12px var(--fb);opacity:.75}
+#rooms{display:flex;gap:4px;margin-top:8px;overflow-x:auto;border-bottom:3px solid var(--red)}
+#rooms button{flex:1 0 auto;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:8px 8px 0 0;border-bottom:0;padding:5px 10px;font:700 17px/1.15 var(--fd)}
+#rooms button[aria-pressed="true"]{background:var(--red);border-color:var(--red);color:#fff}
+#rooms small{display:block;font:500 12px var(--fb);opacity:.8}
+#rooms .add{flex:0 0 auto;border-style:dashed}
 .tools{display:flex;gap:6px;margin-top:8px}
 .tools button{flex:1;font-size:14px;padding:7px 4px}
 #status{margin:8px 0 0;font-size:14px;color:var(--muted);min-height:19px}
@@ -82,6 +87,7 @@ h1{font:700 26px/1.05 var(--fd);margin:0;letter-spacing:.01em;min-width:0;overfl
     <label><span id="dayName"></span><input type="date" id="date" aria-label="Data"></label>
     <button id="next" aria-label="Giorno successivo">›</button>
   </div>
+  <nav id="rooms" aria-label="Sale"></nav>
   <nav class="tabs" id="tabs" aria-label="Turni"></nav>
   <div class="tools">
     <button id="btnMerge" aria-pressed="false">Unisci tavoli</button>
@@ -126,6 +132,9 @@ h1{font:700 26px/1.05 var(--fd);margin:0;letter-spacing:.01em;min-width:0;overfl
 .help{font-size:14px;color:var(--muted);margin:0 0 8px}
 ul.help{padding-left:18px}
 .three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.roomrow{display:flex;gap:6px;margin-bottom:8px}
+.roomrow input{flex:1;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-size:17px}
+.emptyroom{position:absolute;left:12px;right:12px;top:30%;text-align:center;color:var(--muted)}
 .three .f input{padding:8px 4px;font-size:16px}
 .door{position:absolute;left:44%;width:28%;text-align:center;color:var(--red);font:700 17px var(--fd);border-bottom:3px solid var(--red);padding-bottom:3px;pointer-events:none}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--muted);margin-top:8px}
@@ -197,6 +206,16 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   </form>
 </div></dialog>
 
+<dialog id="dlgRoom"><div class="dlg"><h2>Nuova sala</h2>
+  <form id="roomForm" novalidate>
+    <label class="f">Nome della sala<input id="rName" maxlength="30" autocomplete="off"></label>
+    <div class="f"><label for="rCount">Quanti tavoli</label><div class="step"><button type="button" data-step="rCount" data-d="-1" aria-label="Meno tavoli">−</button><input id="rCount" inputmode="numeric"><button type="button" data-step="rCount" data-d="1" aria-label="Più tavoli">+</button></div></div>
+    <p class="help">I tavoli continuano la numerazione. Poi li sistemi con Modifica sala.</p>
+    <p class="err" id="rErr" role="alert"></p>
+    <div class="acts"><button type="submit" class="primary">Crea sala</button><button type="button" data-close>Chiudi</button></div>
+  </form>
+</div></dialog>
+
 <dialog id="dlgTable"><div class="dlg"><h2 id="tblTitle"></h2><div id="tblBody"></div><div class="acts"><button type="button" data-close>Chiudi</button></div></div></dialog>
 
 <dialog id="dlgSettings"><div class="dlg"><h2>Impostazioni</h2>
@@ -206,6 +225,8 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     <label class="f">2° turno<input type="time" id="t2"></label>
     <label class="f">3° turno<input type="time" id="t3"></label>
   </div>
+  <h3>Sale</h3>
+  <div id="roomList"></div>
   <div class="acts"><button type="button" class="primary" id="setSave">Salva impostazioni</button></div>
   <div id="backup" hidden>
     <h3>Copia dei dati</h3>
@@ -219,6 +240,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     <li>Tocca il numero del tavolo per vedere i dettagli o separare i tavoli uniti.</li>
     <li>Unisci tavoli: scegli tavoli vicini, per la serata o per un turno.</li>
     <li>Modifica sala: trascina, aggiungi, togli o ingrandisci i tavoli.</li>
+    <li>+ Sala: crea un'altra sala, per esempio quella esterna. Qui sopra la rinomini o la elimini.</li>
     <li>Scarica PDF: la piantina del giorno con tutte le prenotazioni.</li>
     <li id="helpInstall" hidden>Per installarla: su Android apri il menu di Chrome e scegli Installa app o Aggiungi a schermata Home; su iPhone e iPad apri Safari, tocca Condividi e poi Aggiungi alla schermata Home.</li>
   </ul>
@@ -638,7 +660,7 @@ const toDate=s=>{const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d,
 const longDate=s=>toDate(s).toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
 const num=(v,min,max)=>Math.min(max,Math.max(min,parseInt(v,10)||0));
 
-const S={date:iso(new Date()),view:"all",b:{},merges:[],pos:{},ids:DEF_IDS.slice(),name:"",edit:null,times:DEF_TIMES.slice(),mode:null,sel:new Set(),mergeFor:"all",dayReady:false,roomReady:false};
+const S={date:iso(new Date()),view:"all",b:{},merges:[],pos:{},ids:DEF_IDS.slice(),rooms:[{id:1,name:"Sala interna",removed:false}],roomOf:{},room:1,name:"",edit:null,times:DEF_TIMES.slice(),mode:null,sel:new Set(),mergeFor:"all",dayReady:false,roomReady:false};
 let store=null, unwatch=null, editing=null;
 const touch=()=>window.matchMedia("(pointer: coarse)").matches;
 const installed=()=>window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
@@ -718,6 +740,7 @@ async function init(){
     S.times=r&&Array.isArray(r.times)&&r.times.length===3?r.times.slice():DEF_TIMES.slice();
     S.ids=r&&Array.isArray(r.ids)&&r.ids.length?r.ids.map(Number).filter(n=>n>0):DEF_IDS.slice();
     S.name=r&&typeof r.name==="string"?r.name:"";
+    S.rooms=cleanRooms(r&&r.rooms);S.roomOf=cleanRoomOf(r&&r.roomOf);
     S.roomReady=true;if(!drag)render();
   });
   watchDay();
@@ -726,14 +749,28 @@ async function init(){
 /* ---------- tavoli, gruppi ---------- */
 const rect=t=>{const p=S.pos[t];return Array.isArray(p)&&p.length===4?p.map(Number):DEF_POS[t]||[0,0,21,23.5]};
 /* un tavolo tolto dalla sala resta visibile nelle date in cui ha prenotazioni */
-function tablesNow(){
+function cleanRooms(a){
+  const out=[];
+  for(const r of [].concat(a||[])){const id=Number(r&&r.id);if(id>0&&!out.some(x=>x.id===id))out.push({id,name:String(r.name||"Sala "+id).slice(0,30),removed:!!r.removed})}
+  if(!out.some(r=>r.id===1))out.unshift({id:1,name:"Sala interna",removed:false});
+  return out;
+}
+function cleanRoomOf(o){const out={};for(const [k,v] of Object.entries(o||{}))if(Number(k)>0&&Number(v)>0)out[k]=Number(v);return out}
+/* i numeri dei tavoli sono unici in tutto il locale; senza indicazione stanno nella prima sala */
+const roomOf=t=>S.rooms.some(r=>r.id===S.roomOf[t])?S.roomOf[t]:1;
+const tablesIn=id=>allTables().filter(t=>roomOf(t)===id);
+const tablesNow=()=>tablesIn(S.room);
+function shownRooms(){const used=new Set(allTables().map(roomOf));return S.rooms.filter(r=>!r.removed||used.has(r.id))}
+const roomName=id=>(S.rooms.find(r=>r.id===id)||{}).name||"";
+const grid=i=>[(i%3)*35,Math.floor(i/3)*25.5,30,23.5];
+function allTables(){
   const set=new Set(S.ids);
   Object.keys(S.b).forEach(k=>set.add(+k.split("_")[0]));
   S.merges.forEach(m=>m.tables.forEach(t=>set.add(t)));
   return [...set].sort((a,b)=>a-b);
 }
 const rows=()=>Math.max(100,...tablesNow().map(t=>rect(t)[1]+rect(t)[3]));
-const saveRoom=()=>write(()=>store.saveRoom({name:S.name,times:S.times,ids:S.ids,pos:S.pos}));
+const saveRoom=()=>write(()=>store.saveRoom({name:S.name,times:S.times,ids:S.ids,pos:S.pos,rooms:S.rooms,roomOf:S.roomOf}));
 function union(ts){
   const r=ts.map(rect),x=Math.min(...r.map(a=>a[0])),y=Math.min(...r.map(a=>a[1]));
   return [x,y,Math.max(...r.map(a=>a[0]+a[2]))-x,Math.max(...r.map(a=>a[1]+a[3]))-y];
@@ -742,21 +779,22 @@ const overlap=(a,b)=>a[0]<b[0]+b[2]-.6&&b[0]<a[0]+a[2]-.6&&a[1]<b[1]+b[3]-.6&&b[
 const groupOf=(t,turn)=>S.merges.find(m=>m.tables.includes(t)&&m.turns.includes(turn));
 const primary=(t,turn)=>{const g=groupOf(t,turn);return g?Math.min(...g.tables):t};
 const get=(t,turn)=>S.b[primary(t,turn)+"_"+turn];
-function units(view){
+function units(view,room=S.room){
   const done=new Set(),out=[];
-  for(const t of tablesNow()){
+  for(const t of tablesIn(room)){
     if(done.has(t))continue;
     const g=S.merges.find(m=>m.tables.includes(t)&&(view==="all"?m.turns.length===3:m.turns.includes(view)));
-    const ts=g?g.tables.slice().sort((a,b)=>a-b):[t];
+    const ts=g?g.tables.filter(x=>roomOf(x)===room).sort((a,b)=>a-b):[t];
     ts.forEach(x=>done.add(x));
     out.push({tables:ts,rect:union(ts),label:ts.join("+")});
   }
   return out;
 }
-function totals(turn){
+function totals(turn,room){
   const r={people:0,pass:0,sed:0,n:0};
   for(const [k,v] of Object.entries(S.b)){
     if(turn!=="all"&&!k.endsWith("_"+turn))continue;
+    if(room&&roomOf(parseInt(k,10))!==room)continue;
     r.n++;r.people+=v.people||0;r.pass+=v.stroller||0;r.sed+=v.chair||0;
   }
   return r;
@@ -789,8 +827,11 @@ function render(){
   $("brand").textContent=S.name||"Prenotazioni sala";
   $("dayName").textContent=longDate(S.date);
   $("date").value=S.date;
+  const shown=shownRooms();
+  if(!shown.some(r=>r.id===S.room))S.room=shown[0].id;
+  $("rooms").innerHTML=shown.map(r=>'<button type="button" data-room="'+r.id+'" aria-pressed="'+(r.id===S.room)+'">'+esc(r.name)+'<small>'+totals(S.view,r.id).people+' coperti</small></button>').join("")+'<button type="button" class="add" data-room="new">+ Sala</button>';
   $("tabs").innerHTML=["all",1,2,3].map(v=>{
-    const n=totals(v).people;
+    const n=totals(v,S.room).people;
     return '<button type="button" data-view="'+v+'" aria-pressed="'+(S.view===v)+'">'+(v==="all"?"Serata":v+"° turno")+'<small>'+n+' coperti</small></button>';
   }).join("");
   const map=$("map");
@@ -805,7 +846,7 @@ function render(){
     return '<div class="tbl'+(u.tables.length>1?" merged":"")+(sel?" sel":"")+(single?" single":"")+'" data-tables="'+u.tables+'" style="left:'+x+'%;top:'+(y/H*100)+'%;width:'+w+'%;height:'+(h/H*100)+'%">'
       +'<button type="button" class="num" aria-label="Dettagli tavolo '+u.label+'">'+u.label+(u.tables.length===1&&!single?partTag(u.tables[0]):"")+'</button>'
       +'<div class="slots">'+(single?slotHtml(u,view,true):TURNS.map(n=>slotHtml(u,n,false)).join(""))+'</div></div>';
-  }).join("")+'<div class="door" style="top:'+(90/H*100)+'%">↑ INGRESSO</div>';
+  }).join("")+(S.room===1?'<div class="door" style="top:'+(90/H*100)+'%">↑ INGRESSO</div>':"")+(list.length?"":'<p class="emptyroom">Nessun tavolo. Tocca Modifica sala, poi + Nuovo tavolo.</p>');
   $("btnMerge").setAttribute("aria-pressed",S.mode==="merge");
   $("btnMove").setAttribute("aria-pressed",S.mode==="move");
   renderBar();
@@ -823,14 +864,66 @@ function renderBar(){
   }
 }
 function addTable(){
-  const used=new Set(tablesNow());let n=1;while(used.has(n))n++;
-  const taken=tablesNow().map(rect).concat([[44,88,28,12]]);
+  const used=new Set(allTables());let n=1;while(used.has(n))n++;
+  const main=S.room===1,w=main?21:30;
+  const taken=tablesNow().map(rect).concat(main?[[44,88,28,12]]:[]);
   let spot=null;
-  for(let r=0;r<40&&!spot;r++)for(const x of [0,26,52,79]){const c=[x,r*25.5,21,23.5];if(!taken.some(a=>overlap(c,a))){spot=c;break}}
-  S.ids=[...S.ids,n];S.pos={...S.pos,[n]:spot||[0,0,21,23.5]};S.edit=n;render();
+  for(let r=0;r<40&&!spot;r++)for(const x of (main?[0,26,52,79]:[0,35,70])){const c=[x,r*25.5,w,23.5];if(!taken.some(a=>overlap(c,a))){spot=c;break}}
+  S.ids=[...S.ids,n];S.roomOf={...S.roomOf,[n]:S.room};S.pos={...S.pos,[n]:spot||[0,0,w,23.5]};S.edit=n;render();
   const el=$("map").querySelector('[data-tables="'+n+'"]');if(el)el.scrollIntoView({block:"center"});
   toast("Aggiunto il tavolo "+n+". Trascinalo al suo posto.");saveRoom();
 }
+function resetLayout(){
+  if(S.room===1){
+    const here=new Set(allTables());
+    const mine=DEF_IDS.filter(t=>!here.has(t)||roomOf(t)===1);
+    const pos={...S.pos},of={...S.roomOf};mine.forEach(t=>{delete pos[t];delete of[t]});
+    S.pos=pos;S.roomOf=of;S.ids=[...new Set([...mine,...S.ids])];
+  }else{
+    const pos={...S.pos};tablesNow().forEach((t,i)=>pos[t]=grid(i));S.pos=pos;
+  }
+}
+
+/* ---------- sale ---------- */
+function openNewRoom(){
+  if(!ready())return;
+  const taken=S.rooms.some(r=>!r.removed&&r.name.toLowerCase()==="sala esterna");
+  $("rName").value=taken?"":"Sala esterna";$("rCount").value=6;$("rErr").textContent="";
+  $("dlgRoom").showModal();
+}
+$("roomForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const name=$("rName").value.trim(),count=num($("rCount").value,1,40);
+  if(!name){$("rErr").textContent="Scrivi il nome della sala.";return}
+  if(S.rooms.some(r=>!r.removed&&r.name.toLowerCase()===name.toLowerCase())){$("rErr").textContent="C'è già una sala con questo nome.";return}
+  const id=Math.max(...S.rooms.map(r=>r.id))+1,used=new Set(allTables()),ids=[];
+  for(let n=1;ids.length<count;n++)if(!used.has(n))ids.push(n);
+  const pos={...S.pos},of={...S.roomOf};ids.forEach((t,i)=>{pos[t]=grid(i);of[t]=id});
+  S.rooms=[...S.rooms,{id,name,removed:false}];S.pos=pos;S.roomOf=of;S.ids=[...S.ids,...ids];S.room=id;S.mode=null;S.sel.clear();
+  if(await saveRoom()){$("dlgRoom").close();render();toast(name+": creata con "+(ids.length>1?"i tavoli da "+ids[0]+" a "+ids[ids.length-1]:"il tavolo "+ids[0])+".")}
+});
+$("rooms").addEventListener("click",e=>{
+  const b=e.target.closest("[data-room]");if(!b)return;
+  if(b.dataset.room==="new")return openNewRoom();
+  S.room=+b.dataset.room;S.mode=null;S.sel.clear();S.edit=null;render();
+});
+function renderRoomList(){
+  const list=S.rooms.filter(r=>!r.removed);
+  $("roomList").innerHTML=list.map(r=>'<div class="roomrow"><input data-rid="'+r.id+'" maxlength="30" aria-label="Nome della sala" value="'+esc(r.name)+'"><button type="button" data-rdel="'+r.id+'"'+(list.length<2?" disabled":"")+'>Elimina</button></div>').join("");
+}
+$("roomList").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-rdel]");if(!b)return;
+  const id=+b.dataset.rdel,mine=tablesIn(id);
+  if(mine.some(t=>TURNS.some(n=>S.b[t+"_"+n])))return toast("In questa sala ci sono prenotazioni nella data scelta. Spostale o eliminale prima.");
+  if(S.merges.some(m=>m.tables.some(t=>mine.includes(t))))return toast("In questa sala ci sono tavoli uniti: separali prima.");
+  const next=store.dump&&Object.entries(store.dump().days).sort().find(([d,v])=>d>=iso(new Date())&&Object.keys(v.b||{}).some(k=>mine.includes(parseInt(k,10))));
+  if(next)return toast("In questa sala ci sono prenotazioni "+longDate(next[0])+". Spostale o eliminale prima.");
+  if(S.ids.every(t=>roomOf(t)===id))return toast("Deve restare almeno un tavolo.");
+  if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Conferma";return}
+  S.ids=S.ids.filter(t=>roomOf(t)!==id);
+  S.rooms=S.rooms.map(r=>r.id===id?{...r,removed:true}:r);
+  if(await saveRoom()){renderRoomList();render();toast("Sala eliminata.")}
+});
 function resizeTable(){
   const [x,y,w,h]=rect(S.edit),nw=w>28?21:36;
   S.pos={...S.pos,[S.edit]:[Math.min(x,100-nw),y,nw,h]};render();saveRoom();
@@ -857,7 +950,7 @@ function openForm(t,turn){
   $("fPhone").value=b?b.phone:"";
   $("fPass").value=b?b.stroller:0;
   $("fSed").value=b?b.chair:0;
-  $("fTable").innerHTML=tablesNow().map(n=>'<option value="'+n+'">Tavolo '+n+'</option>').join("");
+  $("fTable").innerHTML=shownRooms().map(r=>'<optgroup label="'+esc(r.name)+'">'+tablesIn(r.id).map(n=>'<option value="'+n+'">Tavolo '+n+'</option>').join("")+'</optgroup>').join("");
   $("fTable").value=t;$("fTurn").value=turn;
   $("fErr").textContent="";
   $("fDel").hidden=!b;$("fDel").textContent="Elimina";delete $("fDel").dataset.sure;
@@ -879,7 +972,7 @@ $("form").addEventListener("submit",async e=>{
   $("fSave").disabled=true;
   const ok=await write(async()=>{await store.save(d,key,data);if(old&&old!==key)await store.remove(d,old)});
   $("fSave").disabled=false;
-  if(ok){$("dlgForm").close();toast("Salvata: "+name+", tavolo "+t+", "+turn+"° turno.")}
+  if(ok){$("dlgForm").close();toast("Salvata: "+name+", tavolo "+t+(shownRooms().length>1?" ("+roomName(roomOf(t))+")":"")+", "+turn+"° turno.")}
 });
 $("fDel").addEventListener("click",async()=>{
   const btn=$("fDel");
@@ -891,14 +984,14 @@ $("fTurn").addEventListener("change",()=>{
 });
 document.addEventListener("click",e=>{
   const st=e.target.closest("[data-step]");
-  if(st){const i=$(st.dataset.step);i.value=num(num(i.value,0,200)+ +st.dataset.d,i.id==="fPeople"?1:0,i.id==="fPeople"?200:20)}
+  if(st){const i=$(st.dataset.step);const [lo,hi]={fPeople:[1,200],rCount:[1,40]}[i.id]||[0,20];i.value=num(num(i.value,0,200)+ +st.dataset.d,lo,hi)}
   if(e.target.closest("[data-close]"))e.target.closest("dialog").close();
 });
 
 /* ---------- scheda tavolo ---------- */
 function openTable(tables){
   const label=tables.join("+");
-  $("tblTitle").textContent="Tavolo "+label;
+  $("tblTitle").textContent="Tavolo "+label+(shownRooms().length>1?" · "+roomName(S.room):"");
   let html=TURNS.map(turn=>{
     const t=tables[0],b=get(t,turn),g=groupOf(t,turn);
     return '<div class="card"><h3>'+turn+'° turno'+(g?" · tavoli uniti "+g.tables.join("+"):"")+'</h3>'
@@ -1006,8 +1099,7 @@ $("bar").addEventListener("click",async e=>{
   if(b.dataset.act==="size")resizeTable();
   if(b.dataset.act==="del")removeTable();
   if(b.dataset.act==="reset"){
-    S.pos=Object.fromEntries(Object.entries(S.pos).filter(([k])=>+k>10));
-    S.ids=[...new Set([...DEF_IDS,...S.ids])];S.edit=null;render();await saveRoom();
+    resetLayout();S.edit=null;render();await saveRoom();
   }
 });
 $("btnMerge").onclick=()=>{if(!ready())return;S.mode=S.mode==="merge"?null:"merge";S.sel.clear();S.mergeFor=S.view==="all"?"all":String(S.view);render()};
@@ -1017,11 +1109,12 @@ const resetLoad=()=>{pending=null;$("bkLoad").textContent="Carica copia";$("bkFi
 $("btnSettings").onclick=()=>{
   if(!ready())return;
   $("sName").value=S.name;TURNS.forEach(n=>$("t"+n).value=S.times[n-1]);
-  $("backup").hidden=!store.dump;resetLoad();$("dlgSettings").showModal();
+  $("backup").hidden=!store.dump;renderRoomList();resetLoad();$("dlgSettings").showModal();
 };
 $("setSave").onclick=async()=>{
   S.name=$("sName").value.trim();
   S.times=TURNS.map(n=>$("t"+n).value||DEF_TIMES[n-1]);
+  S.rooms=S.rooms.map(r=>{const i=$("roomList").querySelector('[data-rid="'+r.id+'"]');return i&&i.value.trim()?{...r,name:i.value.trim()}:r});
   if(await saveRoom()){render();$("dlgSettings").close();toast("Impostazioni salvate.")}
 };
 async function saveFile(filename,blob){
@@ -1057,7 +1150,7 @@ function readBackup(x){
   for(const [k,p] of Object.entries(r.pos||{}))if(Array.isArray(p)&&p.length===4&&p.every(Number.isFinite))pos[k]=p;
   const times=Array.isArray(r.times)&&r.times.length===3&&r.times.every(t=>/^\d\d:\d\d$/.test(t))?r.times:DEF_TIMES.slice();
   const ids=Array.isArray(r.ids)?r.ids.map(Number).filter(n=>n>0):[];
-  return {room:{name:String(r.name||"").slice(0,40),times,ids:ids.length?ids:DEF_IDS.slice(),pos},days,count};
+  return {room:{name:String(r.name||"").slice(0,40),times,ids:ids.length?ids:DEF_IDS.slice(),pos,rooms:cleanRooms(r.rooms),roomOf:cleanRoomOf(r.roomOf)},days,count};
 }
 $("bkSave").onclick=async()=>{
   const phone=touch()&&!(window.claude&&window.claude.use);
@@ -1090,7 +1183,8 @@ $("next").onclick=()=>shift(1);
 const clean=s=>String(s==null?"":s).replace(/[‘’ʼ]/g,"'").replace(/[“”]/g,'"').replace(/[^\x20-\x7E -ÿ]/g,"").trim();
 function buildPdf(){
   const doc=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
-  const X=7,Y=21,W=283,H=182;
+  const rooms=shownRooms().filter(r=>tablesIn(r.id).length),many=rooms.length>1;
+  const X=7,Y=many?24:21,W=283,H=203-Y;
   function line(text,x,y,maxW,size,bold,color){
     doc.setFont("helvetica",bold?"bold":"normal");
     let s=size;doc.setFontSize(s);
@@ -1102,19 +1196,22 @@ function buildPdf(){
   const black=[25,25,25],blue=[20,45,140],red=[195,40,30],grey=[135,135,135];
   const day=longDate(S.date);
   const title=(S.name?S.name+" - ":"")+"Prenotazioni - "+day.charAt(0).toUpperCase()+day.slice(1);
-  const sum=TURNS.map(n=>{const t=totals(n);return n+"° turno ("+S.times[n-1]+"): "+t.people+" coperti, "+t.sed+" sedioloni, "+t.pass+" passeggini"}).join("    |    ");
-  let rest=units("all").sort((a,b)=>a.rect[1]-b.rect[1]);
   const pages=[];
-  while(rest.length){
-    const y0=pages.length?rest[0].rect[1]:0;
-    let list=rest.filter(u=>u.rect[1]+u.rect[3]<=y0+100.5);
-    if(!list.length)list=[rest[0]];
-    pages.push({y0,list});rest=rest.filter(u=>!list.includes(u));
+  for(const room of rooms){
+    let rest=units("all",room.id).sort((a,b)=>a.rect[1]-b.rect[1]),k=0;
+    while(rest.length){
+      const y0=k?rest[0].rect[1]:0;
+      let list=rest.filter(u=>u.rect[1]+u.rect[3]<=y0+100.5);
+      if(!list.length)list=[rest[0]];
+      pages.push({y0,list,room,first:!k++});rest=rest.filter(u=>!list.includes(u));
+    }
   }
   pages.forEach((page,n)=>{
   if(n)doc.addPage();
-  line(title+(pages.length>1?" ("+(n+1)+"/"+pages.length+")":""),X,11,W,16,true,black);
+  const sum=TURNS.map(i=>{const t=totals(i,page.room.id);return i+"° turno ("+S.times[i-1]+"): "+t.people+" coperti, "+t.sed+" sedioloni, "+t.pass+" passeggini"}).join("    |    ");
+  line((many?page.room.name+" - ":"")+title+(pages.length>1?" ("+(n+1)+"/"+pages.length+")":""),X,11,W,16,true,black);
   line(sum,X,17,W,9,false,black);
+  if(many)line("Totale della serata in tutte le sale: "+totals("all").people+" coperti",X,21.3,W,9,true,black);
   for(const u of page.list){
     const [px,py,pw,ph]=u.rect;
     const x=X+px/100*W,y=Y+(py-page.y0)/100*H,w=pw/100*W,h=ph/100*H;
@@ -1139,7 +1236,7 @@ function buildPdf(){
       if(ex)line(ex,tx,sy+11,mw,8.5,true,red);
     });
   }
-  if(!n){
+  if(page.room.id===1&&page.first){
     line("INGRESSO",X+W*.52,Y+H-4,50,12,true,red);
     doc.setDrawColor(...red);doc.setLineWidth(.9);doc.line(X+W*.46,Y+H-2,X+W*.70,Y+H-2);
   }
@@ -1172,7 +1269,11 @@ if(window.SALA_PWA){
   window.addEventListener("appinstalled",()=>{$("btnInstall").hidden=true;toast("App installata. Aprila dalla sua icona.")});
   $("btnInstall").onclick=async()=>{if(!offer)return;offer.prompt();await offer.userChoice;offer=null;$("btnInstall").hidden=true};
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
-  if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>toast("Funzionamento senza internet non attivato. Ricarica la pagina."));
+  if("serviceWorker" in navigator){
+    const had=!!navigator.serviceWorker.controller;let done=false;
+    navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!had||done||S.mode||document.querySelector("dialog[open]"))return;done=true;location.reload()});
+    navigator.serviceWorker.register("sw.js").catch(()=>toast("Funzionamento senza internet non attivato. Ricarica la pagina."));
+  }
 }
 render();
 init();
